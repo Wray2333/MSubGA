@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MSubGA Film</title>
+    <style>
+      @font-face {
+        font-family: 'JetBrains Mono';
+        src: url('./fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+        font-weight: 400;
+        font-display: block;
+      }
+      @font-face {
+        font-family: 'JetBrains Mono';
+        src: url('./fonts/jetbrains-mono-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+        font-display: block;
+      }
+      html, body { margin: 0; background: #000; overflow: hidden; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c" width="1920" height="1080"></canvas>
+    <script type="module">
+      import { W, H, ambience, grid, vignette, grain, C } from './engine.js';
+      import { SCENES, DURATION } from './scenes.js';
+
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      /* 在场景之间做短交叉，避免硬切；每个场景自己也有进出场 */
+      function activeScenes(t) {
+        const out = [];
+        for (const s of SCENES) {
+          if (t >= s.start - 0.001 && t < s.start + s.dur) out.push(s);
+        }
+        /* 兜底：时间超出最后一段就停在最后一帧 */
+        if (out.length === 0 && t >= DURATION) out.push(SCENES[SCENES.length - 1]);
+        return out;
+      }
+
+      function renderFrame(t, frame) {
+        const list = activeScenes(t);
+        const s = list[0] || SCENES[0];
+        const lt = Math.min(t - s.start, s.dur);
+
+        ambience(ctx, t, s.amb ?? 1);
+        grid(ctx, t, s.gridAlpha ?? 0);
+
+        ctx.save();
+        s.draw(ctx, lt, s.dur);
+        ctx.restore();
+
+        vignette(ctx, 0.5);
+        grain(ctx, frame ?? Math.round(t * 60), 0.03);
+      }
+
+      window.__film = { renderFrame, DURATION, W, H };
+      window.__ready = false;
+
+      /* 字体必须先就位，否则前几帧会用回退字体，出片就花了 */
+      (async () => {
+        await document.fonts.load('400 100px "JetBrains Mono"');
+        await document.fonts.load('700 100px "JetBrains Mono"');
+        await document.fonts.ready;
+        renderFrame(0, 0);
+        window.__ready = true;
+      })();
+    </script>
+  </body>
+</html>

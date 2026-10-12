@@ -18,8 +18,8 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-function SortableRow({ id, children }: { id: string; children: ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+function SortableRow({ id, disabled, children }: { id: string; disabled: boolean; children: ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
 
   return (
     <div
@@ -28,15 +28,18 @@ function SortableRow({ id, children }: { id: string; children: ReactNode }) {
       className={isDragging ? 'relative z-10 opacity-90' : undefined}
     >
       <div className="flex items-start gap-2">
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          title="拖动排序"
-          className="mt-2 cursor-grab text-muted transition hover:text-fg active:cursor-grabbing"
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+        {/* 只读时不给手柄：给了也拖不动，留着只会让人以为能排序 */}
+        {!disabled && (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            title="拖动排序"
+            className="mt-2 cursor-grab text-muted transition hover:text-fg active:cursor-grabbing"
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">{children}</div>
       </div>
     </div>
@@ -52,11 +55,13 @@ export function SortableList<T>({
   getId,
   onReorder,
   renderItem,
+  disabled = false,
 }: {
   items: readonly T[];
   getId: (item: T, index: number) => string;
   onReorder: (from: number, to: number) => void;
   renderItem: (item: T, index: number) => ReactNode;
+  disabled?: boolean;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -83,7 +88,7 @@ export function SortableList<T>({
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <div className="space-y-1.5">
           {items.map((item, index) => (
-            <SortableRow key={ids[index]} id={ids[index]!}>
+            <SortableRow key={ids[index]} id={ids[index]!} disabled={disabled}>
               {renderItem(item, index)}
             </SortableRow>
           ))}

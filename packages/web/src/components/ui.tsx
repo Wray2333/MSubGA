@@ -153,15 +153,31 @@ export function CheckLabel({
   onChange,
   children,
   className,
+  disabled = false,
+  title,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   children: ReactNode;
   className?: string;
+  disabled?: boolean;
+  /** 置灰时说明为什么不能勾 */
+  title?: string;
 }) {
   return (
-    <label className={cn('flex cursor-pointer items-center gap-1.5 text-xs text-fg-2', className)}>
-      <Checkbox checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    <label
+      title={title}
+      className={cn(
+        'flex items-center gap-1.5 text-xs text-fg-2',
+        disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer',
+        className,
+      )}
+    >
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
       {children}
     </label>
   );

@@ -21,7 +21,10 @@ const MIME: Record<string, string> = {
 
 /**
  * 托管打包后的前端。SPA 路由（没有扩展名的路径）一律回 index.html。
- * 带 hash 的静态资源长缓存，index.html 不缓存，否则前端更新后用户还拿旧的。
+ *
+ * 缓存分两档：只有 /assets/ 下带内容 hash 的文件才敢钉 immutable，
+ * 根目录的 favicon、apple-touch-icon 这些文件名是固定的，
+ * 钉一年的话以后换了图用户一年都刷不掉。
  */
 export function serveWebDist(rootDir: string): MiddlewareHandler {
   const root = resolve(rootDir);
@@ -37,9 +40,14 @@ export function serveWebDist(rootDir: string): MiddlewareHandler {
     const inRoot = candidate === root || candidate.startsWith(root + sep);
 
     if (ext && inRoot && existsSync(candidate) && statSync(candidate).isFile()) {
+      const hashed = pathname.startsWith('/assets/');
       return c.body(readFileSync(candidate), 200, {
         'Content-Type': MIME[ext] ?? 'application/octet-stream',
-        'Cache-Control': pathname === '/index.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+        'Cache-Control': hashed
+          ? 'public, max-age=31536000, immutable'
+          : pathname === '/index.html'
+            ? 'no-cache'
+            : 'public, max-age=86400',
       });
     }
 

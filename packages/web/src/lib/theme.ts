@@ -61,6 +61,9 @@ export function watchSystemTheme(onChange: (theme: ResolvedTheme) => void): () =
  * 换的这一帧要先把过渡全部掐掉：带 transition 的元素在变量变化后
  * 不会重新解析 var() 驱动的颜色，会卡在上一套配色里直到刷新。
  */
+/** 手机浏览器的地址栏底色，跟着主题换，否则亮色主题下顶部还是一条黑 */
+const THEME_COLOR: Record<ResolvedTheme, string> = { dark: '#06070a', light: '#f4f7fb' };
+
 export function applyTheme(theme: ResolvedTheme): void {
   const root = document.documentElement;
   root.classList.add('theme-switching');
@@ -69,6 +72,7 @@ export function applyTheme(theme: ResolvedTheme): void {
 
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
 
   // 等两帧：一帧让新颜色落定，再一帧把过渡还回去
   requestAnimationFrame(() => {

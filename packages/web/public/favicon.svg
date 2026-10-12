@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!--
+    MSubGA 标签页图标。
+
+    为什么是字母而不是节点图：favicon 实际显示尺寸是 16px，
+    细线和小圆点在这个尺寸会直接糊成一团（试过四版节点图，全糊）。
+    16px 下只有「粗实心笔画 + 明显间隙」活得下来，而用户在一排标签里
+    是靠形状认页面的，名字首字母最不会认错。
+
+    深色圆角底也不是装饰：浏览器标签栏有亮有暗，
+    青色 #38bdf8 压在白底上只有 1.99:1，没有底就看不见。
+  -->
+  <defs>
+    <linearGradient id="m" x1="8" y1="9" x2="24" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="b" x1="16" y1="0" x2="16" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#151b27"/>
+      <stop offset="1" stop-color="#06070a"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="32" height="32" rx="7.5" fill="url(#b)"/>
+  <!-- 上缘受光的发丝边，和产品里卡片的处理一致 -->
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
+
+  <path d="M8 23V10.4a0.6 0.6 0 0 1 1.08-0.36L16 19l6.92-8.96A0.6 0.6 0 0 1 24 10.4V23"
+        fill="none" stroke="url(#m)" stroke-width="3.8"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,10 +1,9 @@
-import { NODE_TYPES, type NodeSelection, type SubFormat, type SubscriptionOptions } from '@msubga/core';
+import type { NodeSelection, SubFormat, SubscriptionOptions } from '@msubga/core';
 import { useMutation } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { NodeFilterFields, NodePicker } from '../components/NodeSelectors';
 import { Button, Checkbox, Field, Input, Modal, Select } from '../components/ui';
 import { api, type NodeItem, type RuleProfile, type Tag } from '../lib/api';
-import { delayTone } from '../lib/utils';
 
 export interface SubscriptionDraft {
   id: string | null;
@@ -33,7 +32,6 @@ export function SubscriptionEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [keyword, setKeyword] = useState('');
 
   const save = useMutation({
     mutationFn: async (): Promise<void> => {
@@ -55,26 +53,8 @@ export function SubscriptionEditor({
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const visibleNodes = useMemo(() => {
-    const needle = keyword.trim().toLowerCase();
-    return needle
-      ? nodes.filter((node) => `${node.name} ${node.server}`.toLowerCase().includes(needle))
-      : nodes;
-  }, [nodes, keyword]);
-
-  const selectedIds = draft.selection.mode === 'manual' ? draft.selection.nodeIds : [];
-  const filter = draft.selection.mode === 'filter' ? draft.selection.filter : null;
-
   const setOptions = (changes: Partial<SubscriptionOptions>): void =>
     onChange({ ...draft, options: { ...draft.options, ...changes } });
-
-  const toggleNode = (id: string): void => {
-    if (draft.selection.mode !== 'manual') return;
-    const nodeIds = selectedIds.includes(id)
-      ? selectedIds.filter((item) => item !== id)
-      : [...selectedIds, id];
-    onChange({ ...draft, selection: { mode: 'manual', nodeIds } });
-  };
 
   return (
     <Modal
@@ -158,132 +138,18 @@ export function SubscriptionEditor({
           </div>
 
           {draft.selection.mode === 'manual' ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Input
-                  className="w-full sm:w-56"
-                  placeholder="搜节点"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                />
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    onChange({
-                      ...draft,
-                      selection: { mode: 'manual', nodeIds: visibleNodes.map((node) => node.id) },
-                    })
-                  }
-                >
-                  全选当前 {visibleNodes.length} 个
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => onChange({ ...draft, selection: { mode: 'manual', nodeIds: [] } })}
-                >
-                  清空
-                </Button>
-                <span className="ml-auto text-xs text-muted">已选 {selectedIds.length} 个</span>
-              </div>
-
-              <div className="max-h-64 overflow-y-auto rounded-md border border-border">
-                {visibleNodes.map((node) => (
-                  <label
-                    key={node.id}
-                    className="flex cursor-pointer items-center gap-2 border-b border-border px-2 py-1 text-xs last:border-b-0 hover:bg-surface"
-                  >
-                    <Checkbox checked={selectedIds.includes(node.id)} onChange={() => toggleNode(node.id)} />
-                    <span className="w-48 truncate">{node.name}</span>
-                    <span className="w-16 text-muted">{node.type}</span>
-                    <span className="flex-1 truncate font-mono text-muted">
-                      {node.server}:{node.port}
-                    </span>
-                    <span className={delayTone(node.lastDelayMs, node.lastStatus)}>
-                      {node.lastStatus === 'ok' ? `${node.lastDelayMs} ms` : '—'}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
+            <NodePicker
+              nodes={nodes}
+              selected={draft.selection.nodeIds}
+              onChange={(nodeIds) => onChange({ ...draft, selection: { mode: 'manual', nodeIds } })}
+            />
           ) : (
-            filter && (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Field label="名称/地址关键词">
-                  <Input
-                    value={filter.keyword ?? ''}
-                    onChange={(event) =>
-                      onChange({
-                        ...draft,
-                        selection: { mode: 'filter', filter: { ...filter, keyword: event.target.value } },
-                      })
-                    }
-                  />
-                </Field>
-                <Field label="协议">
-                  <Select
-                    value={filter.types?.[0] ?? ''}
-                    onChange={(event) =>
-                      onChange({
-                        ...draft,
-                        selection: {
-                          mode: 'filter',
-                          filter: {
-                            ...filter,
-                            types: event.target.value ? [event.target.value as (typeof NODE_TYPES)[number]] : undefined,
-                          },
-                        },
-                      })
-                    }
-                  >
-                    <option value="">不限</option>
-                    {NODE_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {type}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="标签">
-                  <Select
-                    value={filter.tagIds?.[0] ?? ''}
-                    onChange={(event) =>
-                      onChange({
-                        ...draft,
-                        selection: {
-                          mode: 'filter',
-                          filter: { ...filter, tagIds: event.target.value ? [event.target.value] : undefined },
-                        },
-                      })
-                    }
-                  >
-                    <option value="">不限</option>
-                    {tags.map((tag) => (
-                      <option key={tag.id} value={tag.id}>
-                        {tag.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="延迟上限 (ms)" hint="没测过的节点一律不满足">
-                  <Input
-                    type="number"
-                    value={filter.maxDelayMs ?? ''}
-                    onChange={(event) =>
-                      onChange({
-                        ...draft,
-                        selection: {
-                          mode: 'filter',
-                          filter: {
-                            ...filter,
-                            maxDelayMs: event.target.value ? Number(event.target.value) : undefined,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </Field>
-              </div>
-            )
+            <NodeFilterFields
+              filter={draft.selection.filter}
+              tags={tags}
+              nodes={nodes}
+              onChange={(filter) => onChange({ ...draft, selection: { mode: 'filter', filter } })}
+            />
           )}
         </div>
 

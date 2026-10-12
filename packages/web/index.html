@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MSubGA</title>
+    <!--
+      图标按浏览器支持度从旧到新排：
+      .ico 兜底（老浏览器、书签、Windows 快捷方式都认它），
+      支持 SVG 的则优先用矢量那份，任何缩放下都清晰。
+    -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#06070a" />
+    <meta name="description" content="MSubGA — 节点管理、规则分流与订阅生成" />
     <script>
       /*
        * 主题必须在首帧之前定好，否则会先闪一下默认色再跳到用户选的那套。

@@ -213,8 +213,14 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* 主操作的渐变。单独抽出来，按钮和进度条共用 */
-.grad-accent {
+/*
+ * 主操作的渐变。按钮、进度条、激活的标签页共用。
+ *
+ * 必须用 @utility 注册，不能写成普通的 .grad-accent 类：
+ * 普通类不吃 Tailwind 的变体前缀，`data-[state=active]:grad-accent` 会被静默丢掉。
+ * 以前标签页激活时只拿到了白字（text-accent-fg）却没有渐变底，白字压在白底上。
+ */
+@utility grad-accent {
   background-image: linear-gradient(135deg, var(--color-accent) 0%, var(--color-accent-2) 100%);
 }
 
