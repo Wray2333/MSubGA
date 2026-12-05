@@ -850,6 +850,23 @@ function GroupCard({
         )}
       </div>
 
+      {/* select 也支持可选测试 URL（如家宽/回国组填国内 204），客户端在该组测速时会按此 URL 测 */}
+      {group.type === 'select' && (
+        <div className="mt-2.5 border-t border-border/60 pt-2.5">
+          <Field
+            label="测速 URL（可选）"
+            hint="留空用客户端默认；家宽/回国组可填国内 204 地址（如 http://connectivitycheck.platform.hicloud.com/generate_204）"
+          >
+            <Input
+              value={group.url ?? ''}
+              placeholder="留空则使用客户端默认测速 URL"
+              className="font-mono text-xs"
+              onChange={(event) => patch({ url: event.target.value || undefined })}
+            />
+          </Field>
+        </div>
+      )}
+
       {/* 测速类组的参数。以前没有入口，只能去高级页手写 */}
       {testable && (
         <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2.5 sm:grid-cols-[1fr_7rem_7rem]">

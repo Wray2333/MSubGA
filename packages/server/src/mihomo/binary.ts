@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -58,15 +58,54 @@ function platformTriple(): { os: string; arch: string; ext: 'zip' | 'gz'; exe: s
 }
 
 /**
+ * 检测 Linux amd64 主机是否支持 x86-64-v3（需要 avx2/bmi2/fma 等指令集）。
+ * 新版 mihomo 的无后缀 amd64 构建默认编译为 v3，在 Celeron N3450 等老 CPU 上会启动即退；
+ * 检测不支持时直接跳过 v3，优先选 `-v2` / `-compatible`。
+ */
+function supportsAmd64V3(): boolean {
+  if (process.platform !== 'linux' || process.arch !== 'x64') return true;
+  try {
+    const cpuinfo = readFileSync('/proc/cpuinfo', 'utf8');
+    const flagsLine = /^flags\s*:\s*(.+)$/m.exec(cpuinfo)?.[1];
+    if (!flagsLine) return true;
+    const flags = new Set(flagsLine.split(/\s+/));
+    return flags.has('avx2') && flags.has('bmi2') && flags.has('fma');
+  } catch {
+    return true;
+  }
+}
+
+/**
  * 从 release 资源里挑出该平台的那一个。
- * 必须排除 `-go1xx-`（按 Go 版本切分的构建）和 `-v1/-v2/-v3-`（按 CPU 指令集切分的构建），
- * 只取无后缀的通用版；老 CPU 跑不起来时再退到 `-compatible`。
+ * 老 CPU 跑不起来时依次退到 `-v2` / `-compatible`。
  */
 export function pickAssetName(assets: readonly string[], version: string, compatible = false): string | undefined {
   const { os, arch, ext } = platformTriple();
   const suffix = compatible ? '-compatible' : '';
   const want = `mihomo-${os}-${arch}${suffix}-${version}.${ext}`;
   return assets.find((name) => name === want);
+}
+
+/** 按当前 CPU 能力列出有序候选包名：支持 v3 时优先通用版，不支持时直接优先 v2 / compatible */
+export function pickAssetCandidates(
+  assets: readonly string[],
+  version: string,
+  preferCompatible = !supportsAmd64V3(),
+): string[] {
+  const { os, arch, ext } = platformTriple();
+  const suffixes =
+    arch === 'amd64'
+      ? preferCompatible
+        ? ['-v2', '-compatible', '-v1', '']
+        : ['', '-v2', '-compatible', '-v1']
+      : ['', '-compatible'];
+
+  const picked: string[] = [];
+  for (const suffix of suffixes) {
+    const want = `mihomo-${os}-${arch}${suffix}-${version}.${ext}`;
+    if (assets.includes(want)) picked.push(want);
+  }
+  return picked;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -142,38 +181,46 @@ export async function downloadMihomo(
   const { version, assets } = await fetchLatestRelease();
 
   const names = [...assets.keys()];
-  const assetName = pickAssetName(names, version) ?? pickAssetName(names, version, true);
-  if (!assetName) {
+  const candidates = pickAssetCandidates(names, version);
+  if (candidates.length === 0) {
     const { os, arch } = platformTriple();
     throw new MihomoUnavailableError(
       `${version} 这个版本里没有 ${os}-${arch} 的资源，请手动下载后在设置里指定路径`,
     );
   }
 
-  onProgress({ stage: 'download', message: `正在下载 ${assetName}…` });
-  const response = await fetch(assets.get(assetName)!, { headers: { 'User-Agent': 'MSubGA' } });
-  if (!response.ok) {
-    throw new MihomoUnavailableError(`下载 ${assetName} 失败: HTTP ${response.status}`);
-  }
-  const archive = Buffer.from(await response.arrayBuffer());
-
-  onProgress({ stage: 'extract', message: '正在解压…' });
-  const binary = extractBinary(archive, assetName);
-
   mkdirSync(MIHOMO_BIN_DIR, { recursive: true });
   const { exe } = platformTriple();
   const target = join(MIHOMO_BIN_DIR, `mihomo${exe}`);
-  writeFileSync(target, binary);
-  if (process.platform !== 'win32') chmodSync(target, 0o755);
 
-  onProgress({ stage: 'verify', message: '正在校验…' });
-  const actualVersion = await probeVersion(target);
+  let lastError: Error | undefined;
+  for (const assetName of candidates) {
+    onProgress({ stage: 'download', message: `正在下载 ${assetName}…` });
+    const response = await fetch(assets.get(assetName)!, { headers: { 'User-Agent': 'MSubGA' } });
+    if (!response.ok) {
+      throw new MihomoUnavailableError(`下载 ${assetName} 失败: HTTP ${response.status}`);
+    }
+    const archive = Buffer.from(await response.arrayBuffer());
 
-  setSetting(SETTING_KEYS.mihomoPath, target);
-  setSetting(SETTING_KEYS.mihomoVersion, actualVersion);
-  onProgress({ stage: 'done', message: `mihomo ${actualVersion} 就绪` });
+    onProgress({ stage: 'extract', message: '正在解压…' });
+    const binary = extractBinary(archive, assetName);
 
-  return { path: target, version: actualVersion };
+    writeFileSync(target, binary);
+    if (process.platform !== 'win32') chmodSync(target, 0o755);
+
+    onProgress({ stage: 'verify', message: `正在校验 ${assetName}…` });
+    try {
+      const actualVersion = await probeVersion(target);
+      setSetting(SETTING_KEYS.mihomoPath, target);
+      setSetting(SETTING_KEYS.mihomoVersion, actualVersion);
+      onProgress({ stage: 'done', message: `mihomo ${actualVersion} 就绪` });
+      return { path: target, version: actualVersion };
+    } catch (error) {
+      lastError = error as Error;
+    }
+  }
+
+  throw lastError ?? new MihomoUnavailableError('没有找到能在当前 CPU 上运行的 mihomo 版本');
 }
 
 /* -------------------------------------------------------------------------- */

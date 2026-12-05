@@ -96,9 +96,20 @@ nodeRoutes.post('/import', async (c) => {
 
 /* ------------------------------- 单个节点 ------------------------------- */
 
+const testUrlSchema = z
+  .string()
+  .trim()
+  .transform((value) => (value === '' ? null : value))
+  .nullable()
+  .refine(
+    (value) => value === null || (/^https?:\/\//i.test(value) && URL.canParse(value)),
+    '测速 URL 必须是合法的 http:// 或 https:// 地址',
+  );
+
 const patchSchema = z.object({
   name: z.string().min(1).optional(),
   remark: z.string().nullable().optional(),
+  testUrl: testUrlSchema.optional(),
   enabled: z.boolean().optional(),
   config: proxyConfigSchema.optional(),
 });
@@ -114,6 +125,7 @@ nodeRoutes.patch('/:id', async (c) => {
   const patch: Record<string, unknown> = { updatedAt: Date.now() };
   if (parsed.data.name !== undefined) patch['name'] = parsed.data.name;
   if (parsed.data.remark !== undefined) patch['remark'] = parsed.data.remark;
+  if (parsed.data.testUrl !== undefined) patch['testUrl'] = parsed.data.testUrl;
   if (parsed.data.enabled !== undefined) patch['enabled'] = parsed.data.enabled;
 
   if (parsed.data.config) {

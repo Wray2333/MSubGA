@@ -185,7 +185,8 @@ export async function runLatencyTest(request: TestRequest = {}): Promise<TestSum
     await pool(loaded, concurrency, async (name) => {
       const node = nameToNode.get(name);
       if (!node) return;
-      const result = await mihomo.delay(name, { url: testUrl, timeoutMs });
+      const targetUrl = node.testUrl?.trim() || testUrl;
+      const result = await mihomo.delay(name, { url: targetUrl, timeoutMs });
       report(
         result.ok
           ? { nodeId: node.id, delayMs: result.delayMs, status: 'ok' }

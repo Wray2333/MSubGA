@@ -52,6 +52,7 @@ export interface NodeItem {
   config: ProxyConfig;
   enabled: boolean;
   remark: string | null;
+  testUrl: string | null;
   lastDelayMs: number | null;
   lastStatus: LatencyStatus | null;
   lastTestedAt: number | null;
@@ -178,7 +179,13 @@ export const api = {
     }) => post<{ inserted: number; duplicated: number }>('/api/nodes/import', payload),
     update: (
       id: string,
-      payload: { name?: string; remark?: string | null; enabled?: boolean; config?: ProxyConfig },
+      payload: {
+        name?: string;
+        remark?: string | null;
+        testUrl?: string | null;
+        enabled?: boolean;
+        config?: ProxyConfig;
+      },
     ) => patch<{ ok: true }>(`/api/nodes/${id}`, payload),
     remove: (id: string) => del<{ ok: true }>(`/api/nodes/${id}`),
     bulkDelete: (ids: string[]) => post<{ ok: true }>('/api/nodes/bulk/delete', { ids }),

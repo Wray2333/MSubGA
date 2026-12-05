@@ -1,6 +1,6 @@
 import { NODE_TYPES } from '@msubga/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Gauge, PenLine, Power, PowerOff, Tags, Trash2 } from 'lucide-react';
+import { Download, Gauge, PenLine, Power, PowerOff, SlidersHorizontal, Tags, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -19,6 +19,7 @@ import { useLatencyStream } from '../hooks/useLatencyStream';
 import { api, type NodeItem, type Tag } from '../lib/api';
 import { STATUS_LABEL, cn, delayTone, formatTime } from '../lib/utils';
 import { ImportDialog } from './ImportDialog';
+import { NodeEditDialog } from './NodeEditDialog';
 import { RenameDialog } from './RenameDialog';
 import { TagManager } from './TagManager';
 
@@ -38,6 +39,7 @@ export function NodesPage() {
 
   const { data, isLoading } = useQuery({ queryKey: ['nodes'], queryFn: api.nodes.list });
   const { data: tagData } = useQuery({ queryKey: ['tags'], queryFn: api.tags.list });
+  const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [keyword, setKeyword] = useState('');
@@ -49,6 +51,7 @@ export function NodesPage() {
   const [tagsOpen, setTagsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
+  const [editingNode, setEditingNode] = useState<NodeItem | null>(null);
 
   const nodes = data?.nodes ?? [];
   const tags = tagData?.tags ?? [];
@@ -267,6 +270,7 @@ export function NodesPage() {
                       rename.mutate({ id: node.id, name: next.trim() });
                     }
                   }}
+                  onEdit={() => setEditingNode(node)}
                   onDelete={() => {
                     if (confirm(`删除节点「${node.name}」？`)) bulkDelete.mutate([node.id]);
                   }}
@@ -297,7 +301,7 @@ export function NodesPage() {
                   <th className="w-24 px-2 py-2.5 text-left font-normal">协议</th>
                   <th className="w-44 px-2 py-2.5 text-left font-normal">标签</th>
                   <th className="w-28 px-2 py-2.5 text-right font-normal">延迟</th>
-                  <th className="w-16 px-2 py-2.5" />
+                  <th className="w-20 px-2 py-2.5" />
                 </tr>
               </thead>
               <tbody>
@@ -313,6 +317,7 @@ export function NodesPage() {
                     onEditChange={(value) => setEditing({ id: node.id, value })}
                     onCommitEdit={commitRename}
                     onCancelEdit={() => setEditing(null)}
+                    onOpenEdit={() => setEditingNode(node)}
                     onDelete={() => bulkDelete.mutate([node.id])}
                   />
                 ))}
@@ -329,6 +334,11 @@ export function NodesPage() {
         onOpenChange={setRenameOpen}
         nodes={nodes.filter((node) => selected.has(node.id))}
       />
+      <NodeEditDialog
+        node={editingNode}
+        globalTestUrl={settingsData?.latency.testUrl}
+        onClose={() => setEditingNode(null)}
+      />
     </div>
   );
 }
@@ -343,6 +353,7 @@ function NodeRow({
   onEditChange,
   onCommitEdit,
   onCancelEdit,
+  onOpenEdit,
   onDelete,
 }: {
   node: NodeItem;
@@ -354,6 +365,7 @@ function NodeRow({
   onEditChange: (value: string) => void;
   onCommitEdit: () => void;
   onCancelEdit: () => void;
+  onOpenEdit: () => void;
   onDelete: () => void;
 }) {
   const alive = node.lastStatus === 'ok';
@@ -397,6 +409,11 @@ function NodeRow({
               <span className="truncate font-mono">
                 {node.server}:{node.port}
               </span>
+              {node.testUrl && (
+                <span className="shrink-0 text-accent" title={`自定义测速 URL：${node.testUrl}`}>
+                  · 自定义测速
+                </span>
+              )}
               {!node.enabled && <span className="shrink-0">· 已停用</span>}
             </div>
           </>
@@ -440,21 +457,35 @@ function NodeRow({
         )}
       </td>
 
-      {/* 删除按钮平时隐形，鼠标移到这一行才露出来 */}
-      <td className="px-2 py-2.5 text-center align-middle">
-        <button
-          type="button"
-          title="删除这个节点"
-          onClick={() => {
-            if (confirm(`删除节点「${node.name}」？`)) onDelete();
-          }}
-          className={cn(
-            'hover-reveal rounded p-1 text-muted opacity-0 transition',
-            'group-hover:opacity-100 hover:bg-danger/12 hover:text-danger focus-visible:opacity-100',
-          )}
-        >
-          <Trash2 className="size-3.5" />
-        </button>
+      {/* 编辑/删除按钮平时隐形，鼠标移到这一行才露出来 */}
+      <td className="px-2 py-2.5 text-right align-middle">
+        <div className="inline-flex items-center gap-0.5">
+          <button
+            type="button"
+            title="编辑节点（名称 / 测速 URL / 备注）"
+            onClick={onOpenEdit}
+            className={cn(
+              'hover-reveal rounded p-1 text-muted opacity-0 transition',
+              'group-hover:opacity-100 hover:bg-accent/12 hover:text-accent focus-visible:opacity-100',
+              node.testUrl && 'opacity-100 text-accent',
+            )}
+          >
+            <SlidersHorizontal className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            title="删除这个节点"
+            onClick={() => {
+              if (confirm(`删除节点「${node.name}」？`)) onDelete();
+            }}
+            className={cn(
+              'hover-reveal rounded p-1 text-muted opacity-0 transition',
+              'group-hover:opacity-100 hover:bg-danger/12 hover:text-danger focus-visible:opacity-100',
+            )}
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </div>
       </td>
     </tr>
   );
@@ -472,6 +503,7 @@ function NodeCard({
   first,
   onToggle,
   onRename,
+  onEdit,
   onDelete,
 }: {
   node: NodeItem;
@@ -480,6 +512,7 @@ function NodeCard({
   first: boolean;
   onToggle: () => void;
   onRename: () => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const alive = node.lastStatus === 'ok';
@@ -522,8 +555,15 @@ function NodeCard({
           </div>
         </div>
 
-        <div className="mt-1 truncate font-mono text-2xs text-muted">
-          {node.server}:{node.port}
+        <div className="mt-1 flex items-center gap-1.5 truncate font-mono text-2xs text-muted">
+          <span className="truncate">
+            {node.server}:{node.port}
+          </span>
+          {node.testUrl && (
+            <span className="shrink-0 font-sans text-accent" title={`自定义测速 URL：${node.testUrl}`}>
+              · 自定义测速
+            </span>
+          )}
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -542,12 +582,21 @@ function NodeCard({
           )}
           <button
             type="button"
+            aria-label="编辑节点设置"
+            onClick={onEdit}
+            className={cn(
+              'rounded p-1.5 text-muted transition hover:bg-accent/12 hover:text-accent',
+              node.lastTestedAt === null && 'ml-auto',
+              node.testUrl && 'text-accent',
+            )}
+          >
+            <SlidersHorizontal className="size-4" />
+          </button>
+          <button
+            type="button"
             aria-label="删除这个节点"
             onClick={onDelete}
-            className={cn(
-              'rounded p-1.5 text-muted transition hover:bg-danger/12 hover:text-danger',
-              node.lastTestedAt === null && 'ml-auto',
-            )}
+            className="rounded p-1.5 text-muted transition hover:bg-danger/12 hover:text-danger"
           >
             <Trash2 className="size-4" />
           </button>

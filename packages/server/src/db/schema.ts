@@ -36,6 +36,8 @@ export const nodes = sqliteTable(
     fingerprint: text('fingerprint').notNull(),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     remark: text('remark'),
+    /** 可选单节点测速 URL；为空时沿用全局测速 URL（家宽节点可配国内 204） */
+    testUrl: text('test_url'),
     /** 最近一次测速结果，冗余在这里，列表页免 join */
     lastDelayMs: integer('last_delay_ms'),
     lastStatus: text('last_status').$type<LatencyStatus>(),

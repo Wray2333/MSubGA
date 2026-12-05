@@ -1,0 +1,1 @@
+ALTER TABLE `nodes` ADD `test_url` text;
