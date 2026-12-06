@@ -88,7 +88,7 @@ export function ImportDialog({
       }}
       size="lg"
       title="导入节点"
-      description="协议链接、host:port:user:pass 纯文本、整段 base64 都可以混在一起粘"
+      description="协议链接、Clash YAML/JSON 配置、host:port:user:pass 纯文本、整段 base64 均可直接粘贴"
       footer={
         preview ? (
           <>

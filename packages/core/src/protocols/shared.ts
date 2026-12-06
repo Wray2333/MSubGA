@@ -202,6 +202,8 @@ export function parseTlsFromQuery(
       tls.reality = { publicKey };
       const shortId = pick(query, 'sid', 'short-id');
       if (shortId) tls.reality.shortId = shortId;
+      const supportPq = pickBool(query, 'support-x25519mlkem768', 'supportX25519Mlkem768', 'pq');
+      if (supportPq !== undefined) tls.reality.supportX25519Mlkem768 = supportPq;
     }
   }
   return tls;
@@ -212,6 +214,7 @@ export function tlsToQuery(tls: TlsOptions, query: URLSearchParams): void {
     query.set('security', 'reality');
     query.set('pbk', tls.reality.publicKey);
     if (tls.reality.shortId) query.set('sid', tls.reality.shortId);
+    if (tls.reality.supportX25519Mlkem768) query.set('support-x25519mlkem768', 'true');
   } else if (tls.enabled) {
     query.set('security', 'tls');
   } else {
@@ -341,6 +344,7 @@ export function tlsToClash(
     out['reality-opts'] = compact({
       'public-key': tls.reality.publicKey,
       'short-id': tls.reality.shortId,
+      'support-x25519mlkem768': tls.reality.supportX25519Mlkem768,
     });
   }
   return out;

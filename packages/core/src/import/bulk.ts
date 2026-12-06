@@ -1,6 +1,7 @@
 import type { ParsedNode, PlaintextType } from '../types.js';
 import { isSupportedUri, parseNodeUri, schemeOf } from '../protocols/index.js';
 import { ParseError, tryBase64Decode } from '../protocols/shared.js';
+import { tryParseClashProxies } from './clash.js';
 import { fingerprintConfig } from './fingerprint.js';
 import { parsePlaintextNode } from './plaintext.js';
 
@@ -66,6 +67,26 @@ export function parseBulk(text: string, options: BulkImportOptions): BulkImportR
   const failures: ImportFailure[] = [];
   const seen = new Set<string>();
   let duplicatesInBatch = 0;
+
+  // 支持直接粘贴 Clash YAML / JSON 配置（带 proxies 列表或单个节点对象）
+  const clashAttempt = tryParseClashProxies(source);
+  if (clashAttempt.matched) {
+    for (const item of clashAttempt.items) {
+      if (!item.node) {
+        failures.push({ line: item.index, raw: item.raw, reason: item.error ?? '解析失败' });
+        continue;
+      }
+      const fingerprint = fingerprintConfig(item.node.config);
+      if (seen.has(fingerprint)) {
+        duplicatesInBatch++;
+        continue;
+      }
+      seen.add(fingerprint);
+      const name = options.namePrefix ? `${options.namePrefix}${item.node.name}` : item.node.name;
+      candidates.push({ line: item.index, raw: item.raw, name, config: item.node.config, fingerprint });
+    }
+    return { candidates, failures, duplicatesInBatch, decodedBase64 };
+  }
 
   const lines = source.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {

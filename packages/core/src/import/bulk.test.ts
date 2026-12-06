@@ -93,6 +93,52 @@ describe('批量导入', () => {
     });
     expect(result.candidates[0]?.name).toBe('[机场1] A');
   });
+
+  it('支持直接导入 Clash JSON/YAML 配置并保留 reality support-x25519mlkem768', () => {
+    const json = JSON.stringify({
+      proxies: [
+        {
+          name: 'Oracle-Tokyo',
+          type: 'vless',
+          server: '129.203.135.190',
+          port: 443,
+          uuid: '25e5cbe5-e0ec-427a-8c86-6b204c05c078',
+          network: 'tcp',
+          udp: true,
+          tls: true,
+          servername: 'www.amazon.com',
+          flow: 'xtls-rprx-vision',
+          'client-fingerprint': 'chrome',
+          'reality-opts': {
+            'public-key': 'fOflVzVO3NEms9E06KCztjaCLUKbA_ISOewc-Jmml1E',
+            'short-id': '6e76cf823c727562',
+            'support-x25519mlkem768': true,
+          },
+        },
+      ],
+    });
+    const result = parseBulk(json, { defaultPlainType: 'socks5' });
+    expect(result.failures).toHaveLength(0);
+    expect(result.candidates).toHaveLength(1);
+    const cfg = result.candidates[0]!.config;
+    expect(cfg.type).toBe('vless');
+    if (cfg.type === 'vless') {
+      expect(cfg.tls.reality?.supportX25519Mlkem768).toBe(true);
+      expect(cfg.tls.reality?.publicKey).toBe('fOflVzVO3NEms9E06KCztjaCLUKbA_ISOewc-Jmml1E');
+      expect(cfg.tls.reality?.shortId).toBe('6e76cf823c727562');
+      expect(cfg.flow).toBe('xtls-rprx-vision');
+    }
+  });
+
+  it('vless URI 支持解析 support-x25519mlkem768 参数', () => {
+    const uri =
+      'vless://u@1.2.3.4:443?encryption=none&security=reality&sni=www.amazon.com&fp=chrome&pbk=abc&sid=1234&support-x25519mlkem768=true#PQ';
+    const parsed = parseNodeUri(uri);
+    expect(parsed.config.type).toBe('vless');
+    if (parsed.config.type === 'vless') {
+      expect(parsed.config.tls.reality?.supportX25519Mlkem768).toBe(true);
+    }
+  });
 });
 
 describe('指纹', () => {

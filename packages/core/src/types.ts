@@ -40,6 +40,7 @@ export const tlsOptionsSchema = z.object({
     .object({
       publicKey: z.string(),
       shortId: z.string().optional(),
+      supportX25519Mlkem768: z.boolean().optional(),
     })
     .optional(),
 });
