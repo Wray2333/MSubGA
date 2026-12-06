@@ -36,4 +36,10 @@ export const INITIAL_PASSWORD = process.env['MSUBGA_PASSWORD'] ?? '';
 /** 手动指定的 mihomo 可执行文件路径，优先级高于自动下载 */
 export const MIHOMO_PATH_ENV = process.env['MIHOMO_PATH'] ?? '';
 
+/**
+ * 可选：指定测速用 mihomo 的出口物理网卡名（如 enp1s0）。
+ * 宿主机开了 Clash TUN 透明代理时，指定物理网卡可让测速绕开 TUN 直出，测出真实直连延迟。
+ */
+export const MIHOMO_INTERFACE_NAME = process.env['MIHOMO_INTERFACE_NAME']?.trim() || undefined;
+
 export const IS_PRODUCTION = process.env['NODE_ENV'] === 'production';

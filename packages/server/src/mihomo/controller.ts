@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
 import type { ClashProxy, LatencyStatus } from '@msubga/core';
-import { MIHOMO_RUN_DIR } from '../config.js';
+import { MIHOMO_INTERFACE_NAME, MIHOMO_RUN_DIR } from '../config.js';
 import { MihomoUnavailableError, resolveMihomoBinary } from './binary.js';
 
 const READY_TIMEOUT_MS = 20_000;
@@ -128,13 +128,25 @@ class MihomoController {
   }
 
   private writeConfig(proxies: readonly ClashProxy[]): void {
-    const config = {
+    const config: Record<string, unknown> = {
       'external-controller': `127.0.0.1:${this.port}`,
       secret: this.secret,
       'log-level': 'warning',
       mode: 'rule',
       ipv6: false,
       'unified-delay': true,
+      ...(MIHOMO_INTERFACE_NAME
+        ? {
+            'interface-name': MIHOMO_INTERFACE_NAME,
+            // 绑定物理网卡绕开宿主机 TUN 时，使用直连 DNS 解析节点域名，避免拿到宿主机 Clash 的 Fake-IP
+            dns: {
+              enable: true,
+              ipv6: false,
+              'enhanced-mode': 'normal',
+              nameserver: ['223.5.5.5', '119.29.29.29'],
+            },
+          }
+        : {}),
       proxies,
       rules: ['MATCH,DIRECT'],
     };
