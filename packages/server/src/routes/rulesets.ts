@@ -75,8 +75,11 @@ rulesetRoutes.patch('/:id', async (c) => {
   const parsed = rulesetSchema.safeParse({ ...current, ...(await c.req.json().catch(() => ({}))) });
   if (!parsed.success) return c.json({ error: firstIssue(parsed.error) }, 400);
 
-  // 换了地址或格式，之前缓存的正文就对不上了，连同状态一起清掉
-  const invalidated = parsed.data.url !== current.url || parsed.data.format !== current.format;
+  // 换了地址、格式或匹配行为，之前缓存的正文/mrs 就对不上了，连同状态一起清掉
+  const invalidated =
+    parsed.data.url !== current.url ||
+    parsed.data.format !== current.format ||
+    parsed.data.behavior !== current.behavior;
   if (invalidated) await dropCachedRuleset(current);
 
   db.update(rulesets)

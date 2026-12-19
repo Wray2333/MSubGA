@@ -114,7 +114,11 @@ function expandInlineRuleset(ruleset: RulesetRecord, target: string): string[] {
 
 /**
  * 防泄露的 DNS 段：国内域名走国内 DoH，国外域名走国外 DoH。
- * proxy-server-nameserver 单独指定，避免代理服务器自己的域名走到国外 DNS 暴露行踪。
+ *
+ * - proxy-server-nameserver 单独指定，避免代理服务器自己的域名走到国外 DNS 暴露行踪；
+ *   同时配合 respect-rules: true，让 nameserver-policy 里的国外 DoH 自动走代理规则，不会在国内直连超时。
+ * - direct-nameserver 固定走国内 DoH 且不跟随 nameserver-policy：像 Apple/App Store 这类
+ *   命中 DIRECT 规则但同时在 geosite:geolocation-!cn 里的域名，直连解析才能正常拿到国内 CDN IP。
  */
 export function defaultDns(ipv6: boolean): Record<string, unknown> {
   return {
@@ -133,8 +137,11 @@ export function defaultDns(ipv6: boolean): Record<string, unknown> {
       '+.stun.playstation.net',
       '+.xboxlive.com',
     ],
+    'respect-rules': true,
     'default-nameserver': ['223.5.5.5', '119.29.29.29'],
     'proxy-server-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+    'direct-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+    'direct-nameserver-follow-policy': false,
     nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
     'nameserver-policy': {
       'geosite:cn,private': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
@@ -178,6 +185,8 @@ export interface RulesetSource {
   url: string;
   /** 内核拉这份规则时走哪个出口，通常是 DIRECT */
   proxy?: string;
+  /** 服务端把文本/YAML 规则集预编译成二进制 .mrs 下发时，覆盖 provider 的 format 与 path 扩展名 */
+  format?: RulesetFormat;
 }
 
 export interface ClashGenerateResult {
@@ -228,14 +237,16 @@ function renderRule(
         const source: RulesetSource =
           typeof resolved === 'string' ? { url: resolved } : (resolved ?? { url: ruleset.url });
 
+        const effectiveFormat = source.format ?? ruleset.format;
+
         ruleProviders[key] = compactYaml({
           type: 'http',
           behavior: ruleset.behavior,
-          format: ruleset.format,
+          format: effectiveFormat,
           url: source.url,
           // 没指定就不写这个键，让内核按默认行为（走规则）去拉
           proxy: source.proxy,
-          path: providerPath(ruleset.id, ruleset.format),
+          path: providerPath(ruleset.id, effectiveFormat),
           interval: 86400,
         });
       }

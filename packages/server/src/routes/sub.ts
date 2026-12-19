@@ -40,7 +40,10 @@ publicSubRoutes.get('/:token', async (c) => {
 
   let rendered;
   try {
-    rendered = renderSubscription(row, target, { requestOrigin: new URL(c.req.url).origin });
+    rendered = renderSubscription(row, target, {
+      requestOrigin: new URL(c.req.url).origin,
+      preferMrs: c.req.query('mrs') !== '0',
+    });
   } catch (error) {
     if (error instanceof GenerateError) {
       // 给客户端一个能看懂的错误，而不是一份加载不了的空配置
@@ -86,12 +89,15 @@ publicSubRoutes.get('/:token/rules/:file', async (c) => {
 
   if (!findLiveSubscription(token)) return c.text('Not Found', 404);
 
-  // 文件名是 <规则集 id>.<扩展名>，去掉扩展名拿 id
+  // 文件名是 <规则集 id>.<扩展名>，去掉扩展名拿 id；请求 .mrs 时按需返回预编译二进制版本
   const file = c.req.param('file');
-  const id = file.replace(/\.[^.]*$/, '');
+  const match = /^(.+)\.([^.]+)$/.exec(file);
+  const id = match ? match[1] : file;
+  const ext = match?.[2]?.toLowerCase();
   if (!id) return c.text('Not Found', 404);
 
-  const cached = await loadRulesetForClient(id);
+  const requestedFormat = ext === 'mrs' ? 'mrs' : undefined;
+  const cached = await loadRulesetForClient(id, requestedFormat);
   if (!cached) {
     // 规则集不存在，或者服务端自己也没抓到。内核看到非 200 会保留上一份规则
     return c.text('规则集暂时不可用', 503, { 'Cache-Control': 'no-store' });

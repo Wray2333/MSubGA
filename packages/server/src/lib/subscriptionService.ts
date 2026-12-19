@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { ruleProfiles, rulesets, type SubscriptionRow } from '../db/schema.js';
 import { resolveSubscriptionNodes } from './nodeService.js';
+import { shouldServeMrs } from './rulesetCache.js';
 import { getSetting, isRulesetProxyEnabled, SETTING_KEYS } from './settings.js';
 
 export interface RenderedSubscription {
@@ -63,24 +64,30 @@ function loadRulesets(): RulesetRecord[] {
 function rulesetUrlResolver(
   row: SubscriptionRow,
   requestOrigin?: string,
+  preferMrs = true,
 ): ((ruleset: RulesetRecord) => RulesetSource | undefined) | undefined {
   if (!isRulesetProxyEnabled()) return undefined;
 
   const base = (getSetting(SETTING_KEYS.siteBaseUrl) || requestOrigin || '').replace(/\/+$/, '');
   if (!base) return undefined;
 
-  return (ruleset) =>
-    ruleset.kind === 'remote' && ruleset.url
-      ? {
-          url: `${base}/sub/${row.token}/rules/${encodeURIComponent(ruleset.id)}.${rulesetExtension(ruleset.format)}`,
-          proxy: 'DIRECT',
-        }
-      : undefined;
+  return (ruleset) => {
+    if (ruleset.kind !== 'remote' || !ruleset.url) return undefined;
+    const useMrs = preferMrs && shouldServeMrs(ruleset);
+    const format = useMrs ? 'mrs' : ruleset.format;
+    return {
+      url: `${base}/sub/${row.token}/rules/${encodeURIComponent(ruleset.id)}.${rulesetExtension(format)}`,
+      proxy: 'DIRECT',
+      ...(useMrs ? { format: 'mrs' as const } : {}),
+    };
+  };
 }
 
 export interface RenderOptions {
   /** 没设站点地址时用它兜底拼 rule-provider 的绝对地址 */
   requestOrigin?: string;
+  /** 默认在服务端有 mihomo 内核时优先下发预编译 .mrs，传 false 可退回原始格式 */
+  preferMrs?: boolean;
 }
 
 export function renderSubscription(
@@ -114,7 +121,7 @@ export function renderSubscription(
     rulesets: loadRulesets(),
     options: row.options,
     title: row.name,
-    rulesetUrl: rulesetUrlResolver(row, renderOptions.requestOrigin),
+    rulesetUrl: rulesetUrlResolver(row, renderOptions.requestOrigin, renderOptions.preferMrs ?? true),
   });
 
   return {

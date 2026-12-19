@@ -676,4 +676,38 @@ describe('规则集地址改写 (rulesetUrl)', () => {
       expect(after[key].interval).toBe(value.interval);
     }
   });
+
+  it('rulesetUrl 指定 format: mrs 时同步覆盖 provider 的 format 和 path 扩展名', () => {
+    const providers = providersOf({
+      rulesetUrl: (rs) =>
+        rs.behavior === 'classical'
+          ? { url: `https://cache.local/${rs.id}.yaml`, proxy: 'DIRECT' }
+          : { url: `https://cache.local/${rs.id}.mrs`, proxy: 'DIRECT', format: 'mrs' },
+    });
+    expect(providers['广告拦截'].format).toBe('mrs');
+    expect(providers['广告拦截'].path).toBe('./ruleset/ls-reject.mrs');
+    expect(providers['广告拦截'].url).toBe('https://cache.local/ls-reject.mrs');
+    expect(providers['本地应用'].format).toBe('yaml');
+    expect(providers['本地应用'].path).toBe('./ruleset/ls-applications.yaml');
+  });
+});
+
+describe('默认 DNS 配置', () => {
+  it('开启 respect-rules 且直连固定走国内 direct-nameserver，避免 Apple 等直连域名解析失败', () => {
+    const profile = BUILTIN_PROFILES.find((p) => p.id === 'profile-rules')!;
+    const { yaml } = generateClashConfig({
+      nodes: sampleNodes,
+      profile: profile.definition,
+      rulesets,
+      options: defaultOptions,
+    });
+    const doc = parse(yaml) as Record<string, any>;
+    expect(doc['dns']['respect-rules']).toBe(true);
+    expect(doc['dns']['direct-nameserver']).toEqual([
+      'https://doh.pub/dns-query',
+      'https://dns.alidns.com/dns-query',
+    ]);
+    expect(doc['dns']['direct-nameserver-follow-policy']).toBe(false);
+    expect(doc['dns']['proxy-server-nameserver'].length).toBeGreaterThan(0);
+  });
 });

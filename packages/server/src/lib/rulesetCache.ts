@@ -1,12 +1,17 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, mkdirSync } from 'node:fs';
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { rulesetExtension } from '@msubga/core';
+import { promisify } from 'node:util';
+import { rulesetExtension, type RulesetFormat } from '@msubga/core';
 import { eq } from 'drizzle-orm';
 import { RULESET_CACHE_DIR } from '../config.js';
 import { db } from '../db/index.js';
 import { rulesets, type RulesetRow } from '../db/schema.js';
+import { locateExisting } from '../mihomo/binary.js';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * 规则集的服务端缓存。
@@ -55,6 +60,27 @@ function cachePath(row: Pick<RulesetRow, 'id' | 'format'>): string {
   return join(RULESET_CACHE_DIR, cacheFileName(row));
 }
 
+function mrsCachePath(row: Pick<RulesetRow, 'id'>): string {
+  return join(RULESET_CACHE_DIR, `${row.id.replace(/[^\w.-]+/g, '_')}.mrs`);
+}
+
+/**
+ * mihomo 的二进制 .mrs 格式只支持 domain 和 ipcidr（不支持 classical），
+ * 且原始格式本身已经是 mrs 的无需二次转换。
+ */
+export function canCompileToMrs(row: Pick<RulesetRow, 'kind' | 'behavior' | 'format'>): boolean {
+  return (
+    row.kind === 'remote' &&
+    (row.behavior === 'domain' || row.behavior === 'ipcidr') &&
+    (row.format === 'yaml' || row.format === 'text')
+  );
+}
+
+/** 服务端有可用的 mihomo 内核且规则集支持转 mrs 时，订阅出口自动下发 .mrs */
+export function shouldServeMrs(row: Pick<RulesetRow, 'kind' | 'behavior' | 'format'>): boolean {
+  return canCompileToMrs(row) && locateExisting() !== undefined;
+}
+
 export function contentTypeFor(row: Pick<RulesetRow, 'format'>): string {
   if (row.format === 'mrs') return 'application/octet-stream';
   if (row.format === 'yaml') return 'text/yaml; charset=utf-8';
@@ -66,8 +92,56 @@ function isFresh(row: RulesetRow): boolean {
 }
 
 /** 响应用的 ETag。抓取时间 + 体积足够表达「内容有没有换过」 */
-function makeEtag(cachedAt: number, size: number): string {
-  return `"${cachedAt.toString(36)}-${size.toString(36)}"`;
+function makeEtag(cachedAt: number, size: number, suffix = ''): string {
+  return `"${cachedAt.toString(36)}-${size.toString(36)}${suffix}"`;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                             预编译二进制 .mrs                               */
+/* -------------------------------------------------------------------------- */
+
+const mrsInflight = new Map<string, Promise<boolean>>();
+
+async function doCompileMrs(row: RulesetRow): Promise<boolean> {
+  if (!canCompileToMrs(row)) return false;
+  const binary = locateExisting();
+  if (!binary) return false;
+
+  const src = cachePath(row);
+  if (!existsSync(src)) return false;
+
+  const target = mrsCachePath(row);
+  const temp = `${target}.${createHash('sha1').update(String(Date.now())).digest('hex').slice(0, 8)}.tmp`;
+  try {
+    await execFileAsync(binary, ['convert-ruleset', row.behavior, row.format, src, temp], {
+      timeout: 60_000,
+    });
+    await rename(temp, target);
+    return true;
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[规则缓存] ${row.name} 编译 mrs 失败: ${message}`);
+    return false;
+  }
+}
+
+export function ensureMrsSidecar(row: RulesetRow): Promise<boolean> {
+  const running = mrsInflight.get(row.id);
+  if (running) return running;
+
+  const task = doCompileMrs(row).finally(() => mrsInflight.delete(row.id));
+  mrsInflight.set(row.id, task);
+  return task;
+}
+
+async function isMrsUpToDate(row: RulesetRow): Promise<boolean> {
+  try {
+    const [rawStat, mrsStat] = await Promise.all([stat(cachePath(row)), stat(mrsCachePath(row))]);
+    return mrsStat.size > 0 && mrsStat.mtimeMs >= rawStat.mtimeMs;
+  } catch {
+    return false;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -124,6 +198,9 @@ async function doRefresh(row: RulesetRow, force: boolean): Promise<RefreshOutcom
       // 内容没变，只把「查过了」记下来，省得下次又白跑一趟
       const now = Date.now();
       db.update(rulesets).set({ cachedAt: now, cacheError: null }).where(eq(rulesets.id, row.id)).run();
+      if (canCompileToMrs(row) && !(await isMrsUpToDate(row))) {
+        await ensureMrsSidecar(row);
+      }
       return { ...base, ok: true, notModified: true, size: row.cacheSize ?? undefined };
     }
     if (!response.ok) {
@@ -151,6 +228,10 @@ async function doRefresh(row: RulesetRow, force: boolean): Promise<RefreshOutcom
       })
       .where(eq(rulesets.id, row.id))
       .run();
+
+    if (canCompileToMrs(row)) {
+      await ensureMrsSidecar(row);
+    }
 
     return { ...base, ok: true, size: body.byteLength };
   } catch (error) {
@@ -194,9 +275,13 @@ async function readFromDisk(row: RulesetRow): Promise<Buffer | null> {
  *
  * - 本地没有 → 当场抓，请求会等着（只有第一次订阅会碰到）
  * - 本地有但过期 → 立刻返回旧的，后台顺手续期，不让客户端等
+ * - requestedFormat 为 'mrs' 且原始规则是 yaml/text → 返回预编译好的二进制 .mrs（缺则当场编译）
  */
-export async function loadRulesetForClient(id: string): Promise<CachedRuleset | null> {
-  const row = db.select().from(rulesets).where(eq(rulesets.id, id)).get();
+export async function loadRulesetForClient(
+  id: string,
+  requestedFormat?: RulesetFormat,
+): Promise<CachedRuleset | null> {
+  let row = db.select().from(rulesets).where(eq(rulesets.id, id)).get();
   if (!row || row.kind !== 'remote') return null;
 
   let body = row.cachedAt === null ? null : await readFromDisk(row);
@@ -204,23 +289,35 @@ export async function loadRulesetForClient(id: string): Promise<CachedRuleset | 
   if (!body) {
     const outcome = await refreshRuleset(row, true);
     if (!outcome.ok) return null;
-    const refreshed = db.select().from(rulesets).where(eq(rulesets.id, id)).get();
-    body = refreshed ? await readFromDisk(refreshed) : null;
+    row = db.select().from(rulesets).where(eq(rulesets.id, id)).get();
+    if (!row) return null;
+    body = await readFromDisk(row);
     if (!body) return null;
-    return {
-      body,
-      etag: makeEtag(refreshed?.cachedAt ?? Date.now(), body.byteLength),
-      cachedAt: refreshed?.cachedAt ?? Date.now(),
-      contentType: contentTypeFor(row),
-    };
-  }
-
-  if (!isFresh(row)) {
+  } else if (!isFresh(row)) {
     // 后台续期，失败也不影响这次响应
     void refreshRuleset(row).catch(() => {});
   }
 
   const cachedAt = row.cachedAt ?? Date.now();
+
+  if (requestedFormat === 'mrs' && row.format !== 'mrs' && canCompileToMrs(row)) {
+    if (!(await isMrsUpToDate(row))) {
+      const compiled = await ensureMrsSidecar(row);
+      if (!compiled) return null;
+    }
+    try {
+      const mrsBody = await readFile(mrsCachePath(row));
+      return {
+        body: mrsBody,
+        etag: makeEtag(cachedAt, mrsBody.byteLength, '-m'),
+        cachedAt,
+        contentType: 'application/octet-stream',
+      };
+    } catch {
+      return null;
+    }
+  }
+
   return {
     body,
     etag: makeEtag(cachedAt, body.byteLength),
@@ -257,22 +354,40 @@ export async function refreshAllRulesets(force = false): Promise<RefreshOutcome[
 export function warmRulesetCache(): void {
   setTimeout(() => {
     void (async () => {
-      const pending = listRemoteRulesets().filter((row) => !isFresh(row));
-      if (pending.length === 0) return;
-      console.log(`[规则缓存] 开始预热 ${pending.length} 个规则集`);
-      let failed = 0;
-      for (const row of pending) {
-        const outcome = await refreshRuleset(row);
-        if (!outcome.ok) {
-          failed += 1;
-          console.warn(`[规则缓存] ${row.name} 抓取失败: ${outcome.error}`);
+      const all = listRemoteRulesets();
+      const pending = all.filter((row) => !isFresh(row));
+      if (pending.length > 0) {
+        console.log(`[规则缓存] 开始预热 ${pending.length} 个规则集`);
+        let failed = 0;
+        for (const row of pending) {
+          const outcome = await refreshRuleset(row);
+          if (!outcome.ok) {
+            failed += 1;
+            console.warn(`[规则缓存] ${row.name} 抓取失败: ${outcome.error}`);
+          }
+        }
+        console.log(`[规则缓存] 预热完成，${pending.length - failed} 成功 / ${failed} 失败`);
+      }
+
+      // 已缓存但尚未生成 .mrs 二进制副本的规则集，后台补编译一遍
+      if (locateExisting()) {
+        let compiled = 0;
+        for (const row of all) {
+          if (canCompileToMrs(row) && existsSync(cachePath(row)) && !(await isMrsUpToDate(row))) {
+            if (await ensureMrsSidecar(row)) compiled += 1;
+          }
+        }
+        if (compiled > 0) {
+          console.log(`[规则缓存] 已预编译 ${compiled} 个 .mrs 二进制规则集`);
         }
       }
-      console.log(`[规则缓存] 预热完成，${pending.length - failed} 成功 / ${failed} 失败`);
     })();
   }, 3_000).unref?.();
 }
 
 export async function dropCachedRuleset(row: Pick<RulesetRow, 'id' | 'format'>): Promise<void> {
   await rm(cachePath(row), { force: true });
+  if (row.format !== 'mrs') {
+    await rm(mrsCachePath(row), { force: true });
+  }
 }
