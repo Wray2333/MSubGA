@@ -693,7 +693,7 @@ describe('规则集地址改写 (rulesetUrl)', () => {
 });
 
 describe('默认 DNS 配置', () => {
-  it('开启 respect-rules 且直连固定走国内 direct-nameserver，避免 Apple 等直连域名解析失败', () => {
+  it('默认兜底走境外 DoH 防泄露，直连与国内域名走国内 DoH', () => {
     const profile = BUILTIN_PROFILES.find((p) => p.id === 'profile-rules')!;
     const { yaml } = generateClashConfig({
       nodes: sampleNodes,
@@ -703,6 +703,13 @@ describe('默认 DNS 配置', () => {
     });
     const doc = parse(yaml) as Record<string, any>;
     expect(doc['dns']['respect-rules']).toBe(true);
+    expect(doc['dns']['nameserver']).toEqual([
+      'https://dns.cloudflare.com/dns-query',
+      'https://dns.google/dns-query',
+    ]);
+    expect(doc['dns']['nameserver-policy']).toEqual({
+      'geosite:cn,private': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+    });
     expect(doc['dns']['direct-nameserver']).toEqual([
       'https://doh.pub/dns-query',
       'https://dns.alidns.com/dns-query',

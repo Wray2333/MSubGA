@@ -113,12 +113,13 @@ function expandInlineRuleset(ruleset: RulesetRecord, target: string): string[] {
 /* -------------------------------------------------------------------------- */
 
 /**
- * 防泄露的 DNS 段：国内域名走国内 DoH，国外域名走国外 DoH。
+ * 防泄露的 DNS 段：默认兜底（含所有未知域名、DNS 泄露测试随机域名、HTTPS/Type65 记录）走境外 DoH（经代理），
+ * 仅国内/内网域名通过 nameserver-policy 走国内 DoH。
  *
- * - proxy-server-nameserver 单独指定，避免代理服务器自己的域名走到国外 DNS 暴露行踪；
- *   同时配合 respect-rules: true，让 nameserver-policy 里的国外 DoH 自动走代理规则，不会在国内直连超时。
+ * - proxy-server-nameserver 单独指定国内 DoH，避免代理服务器自己的域名走到国外 DNS；
+ *   配合 respect-rules: true，让默认境外 DoH（1.1.1.1 / 8.8.8.8）自动走代理规则，不直连超时也不泄露。
  * - direct-nameserver 固定走国内 DoH 且不跟随 nameserver-policy：像 Apple/App Store 这类
- *   命中 DIRECT 规则但同时在 geosite:geolocation-!cn 里的域名，直连解析才能正常拿到国内 CDN IP。
+ *   命中 DIRECT 规则的域名，直连解析依然能拿到国内最优 CDN IP。
  */
 export function defaultDns(ipv6: boolean): Record<string, unknown> {
   return {
@@ -142,13 +143,9 @@ export function defaultDns(ipv6: boolean): Record<string, unknown> {
     'proxy-server-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
     'direct-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
     'direct-nameserver-follow-policy': false,
-    nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+    nameserver: ['https://dns.cloudflare.com/dns-query', 'https://dns.google/dns-query'],
     'nameserver-policy': {
       'geosite:cn,private': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
-      'geosite:geolocation-!cn': [
-        'https://dns.cloudflare.com/dns-query',
-        'https://dns.google/dns-query',
-      ],
     },
   };
 }
